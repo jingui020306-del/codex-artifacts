@@ -1,5 +1,6 @@
 .DS_Store
 .codex-artifacts/
 artifacts/
+Demo*/
 node_modules/
 *.log

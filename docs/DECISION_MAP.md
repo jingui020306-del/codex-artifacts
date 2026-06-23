@@ -40,13 +40,15 @@ What is the minimum artifact object model needed to support Claude-like updates 
 
 ### Answer
 
-Unresolved.
+Resolved: the project now uses the minimal object model in [ARTIFACT_OBJECT_MODEL.md](ARTIFACT_OBJECT_MODEL.md).
 
-Expected output: define the minimal fields for an artifact, version, active artifact target, and pending edit request. Keep it file-backed, but model it as a user-facing artifact rather than a raw file list.
+Key decision: files are backing storage, but the product model is user-facing `Artifact` objects with explicit `ArtifactVersion`, `ActiveArtifactTarget`, and `ArtifactEditRequest` records.
+
+This keeps the next implementation work from treating the UI as a raw file list or developer dashboard.
 
 ## #3: How Should "Edit With Codex" Work?
 
-Blocked by: #1, #2  
+Blocked by: none (#1 and #2 resolved)  
 Type: Prototype
 
 ### Question
@@ -57,7 +59,7 @@ How do we imitate Claude's in-place Markdown edit request flow when Codex is out
 
 Unresolved.
 
-Expected output: prototype selection capture, pending edit request storage, and a copyable/consumable instruction payload that Codex can apply to the active artifact.
+Expected output: prototype selection capture, pending `ArtifactEditRequest` storage, and a copyable/consumable instruction payload that Codex can apply to the `ActiveArtifactTarget`.
 
 ## #4: How Should Runtime Errors Become Agent Repair Requests?
 
@@ -72,7 +74,7 @@ How do we imitate "Try fixing with Claude" for HTML/JS artifacts?
 
 Unresolved.
 
-Expected output: capture iframe errors, display a repair action, and serialize error details into a Codex-ready artifact repair request.
+Expected output: capture iframe errors, display a repair action, and serialize error details into a Codex-ready `ArtifactEditRequest`.
 
 ## #5: Which Interactive Runtime Matches Claude Artifacts Closest?
 

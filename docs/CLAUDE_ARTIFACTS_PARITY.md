@@ -49,6 +49,7 @@ Implemented:
 - Compact artifact switcher
 - Preview / Code toggle
 - Compact version selector
+- Copy/download action cluster
 - Source editing and save-back-to-disk
 - Version restore
 - Live reload from file changes
@@ -59,12 +60,12 @@ Partially matching:
 - Dedicated artifact window: currently standalone browser window, not embedded next to Codex chat.
 - Multiple artifacts: compact selector exists, but not yet tied to Codex conversation targeting.
 - Version selector: compact selector exists, but not yet a full Claude-like version timeline.
+- Artifact object model: documented in [ARTIFACT_OBJECT_MODEL.md](ARTIFACT_OBJECT_MODEL.md), but not fully reflected in API responses yet.
 
 Not yet matching:
 
 - In-place "Edit with Claude" text selection flow
 - "Try fixing with Claude" error flow
-- Copy/download action cluster in artifact window
 - Publish/share/embed flow
 - Persistent artifact library across projects
 - React/Sandpack-style interactive component runtime
@@ -84,6 +85,8 @@ Goal: make the viewer look and behave like an artifact window, not a generic das
    - copy/download actions
 2. Move version history behind a selector instead of showing it as a primary developer panel.
 3. Add a clear "current artifact target" state so Codex knows which artifact follow-up edits should update.
+
+The target model for this phase is defined in [ARTIFACT_OBJECT_MODEL.md](ARTIFACT_OBJECT_MODEL.md).
 
 ### Phase 2: Edit-With-Agent Flow
 

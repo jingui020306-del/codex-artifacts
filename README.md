@@ -18,6 +18,7 @@ Codex is excellent at editing repositories, running tests, and using your termin
 - Lets you edit artifact source in the browser and save back to disk
 - Records version snapshots on every change
 - Restores previous versions into the current artifact file
+- Defines artifacts as user-facing objects, with files acting as local backing storage
 - Exposes local JSON APIs and server-sent events
 - Uses no runtime dependencies
 
@@ -30,7 +31,7 @@ It is designed for prompts like:
 ## Quick Start
 
 ```bash
-git clone https://github.com/YOUR_NAME/codex-artifacts.git
+git clone https://github.com/jingui020306-del/codex-artifacts.git
 cd codex-artifacts
 npm link
 ```
@@ -108,13 +109,13 @@ codex-artifacts reports --no-open
 
 ## Version History
 
-Every time a supported artifact changes, Codex Artifacts records a snapshot in:
+Every time a supported artifact changes, Codex Artifacts records an artifact version in:
 
 ```text
 <artifact-root>/.codex-artifacts/versions/
 ```
 
-The UI shows recent versions in the right sidebar. For HTML and SVG files, clicking a version previews that historical snapshot.
+The UI exposes versions through a compact version selector. For HTML and SVG files, choosing a version previews that historical state, and restore writes the chosen version back as the current artifact.
 
 ## Local API
 
@@ -145,9 +146,10 @@ agent creates artifact -> preview opens beside the work -> user edits/steers -> 
 | Preview generated content | HTML, SVG, Markdown, and text previews |
 | Continue modifying an artifact | Codex updates files; browser refreshes live |
 | Edit artifact source | Code tab saves back to disk |
-| Revisit previous versions | Versions tab with snapshots |
+| Revisit previous versions | Compact version selector with snapshots |
 | Restore an earlier artifact | Restore action writes the version back |
 | Share/publish | File-backed artifacts can be committed or deployed |
+| Artifact object identity | Defined in `docs/ARTIFACT_OBJECT_MODEL.md`; API migration planned |
 | React component runtime | Planned via Sandpack/WebContainers |
 | Chat-message provenance | Planned |
 | Hosted public share links | Planned |
@@ -161,14 +163,13 @@ Current release:
 - Browser source editor
 - Version restore
 - HTML/Markdown/text rendering
+- Documented artifact object model
 
 Roadmap to get closer to Claude Artifacts:
 
-- Claude-like artifact shell and compact artifact switcher
-- Version selector instead of developer-style version history
-- Copy/download action cluster
 - In-place "Edit with Codex" request flow
 - "Try fixing with Codex" runtime-error flow
+- API migration from raw file list to artifact objects
 - React/Sandpack multi-file runtime
 - Chat-message-level artifact provenance
 - Export/share bundle
@@ -177,7 +178,7 @@ Roadmap to get closer to Claude Artifacts:
 
 Those are good next milestones.
 
-The detailed parity plan lives in [docs/CLAUDE_ARTIFACTS_PARITY.md](docs/CLAUDE_ARTIFACTS_PARITY.md). Core work should follow that document before adding unrelated developer-tool features.
+The detailed parity plan lives in [docs/CLAUDE_ARTIFACTS_PARITY.md](docs/CLAUDE_ARTIFACTS_PARITY.md). The object model that keeps implementation from drifting into a generic file viewer lives in [docs/ARTIFACT_OBJECT_MODEL.md](docs/ARTIFACT_OBJECT_MODEL.md). Core work should follow those documents before adding unrelated developer-tool features.
 
 ## Why File-Backed?
 
