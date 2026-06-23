@@ -134,6 +134,24 @@ function notFound(response) {
   sendJson(response, 404, { error: "not_found" });
 }
 
+function readRequestBody(request, maxBytes = 8 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    request.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error("request_too_large"));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => resolve(Buffer.concat(chunks)));
+    request.on("error", reject);
+  });
+}
+
 async function ensureDir(dir) {
   await fs.mkdir(dir, { recursive: true });
 }
@@ -242,6 +260,23 @@ class ArtifactStore {
     };
   }
 
+  async writeArtifact(id, buffer, reason = "save") {
+    const { relative, absolute } = this.resolveArtifact(id);
+    await ensureDir(path.dirname(absolute));
+    await fs.writeFile(absolute, buffer);
+    const changed = await this.snapshotIfChanged(relative, reason);
+    if (!changed) {
+      this.broadcast({
+        type: "artifact.saved",
+        path: relative,
+        id: encodeId(relative),
+        hash: sha256(buffer),
+        at: new Date().toISOString()
+      });
+    }
+    return this.readArtifact(id);
+  }
+
   async history(id) {
     const { relative } = this.resolveArtifact(id);
     return this.manifest.artifacts[relative]?.versions || [];
@@ -260,6 +295,13 @@ class ArtifactStore {
       version,
       contentType: contentType(relative)
     };
+  }
+
+  async restoreVersion(id, versionId) {
+    const version = await this.readVersion(id, versionId);
+    if (!version) return null;
+    await this.writeArtifact(id, version.buffer, `restore:${versionId}`);
+    return this.readArtifact(id);
   }
 
   async snapshotAll(reason) {
@@ -377,6 +419,7 @@ function viewerHtml(title) {
     .status { margin-top: 8px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
     .dot { width: 8px; height: 8px; border-radius: 999px; background: #32d583; box-shadow: 0 0 0 3px rgba(50, 213, 131, .14); }
     .toolbar { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+    .topbar .toolbar { padding: 0; border-bottom: 0; background: transparent; }
     button {
       border: 1px solid var(--line);
       border-radius: 7px;
@@ -388,6 +431,32 @@ function viewerHtml(title) {
       font-size: 13px;
     }
     button:hover { border-color: #b8c4d5; }
+    button.primary {
+      border-color: #1d5fe8;
+      background: #1d5fe8;
+      color: white;
+    }
+    button:disabled {
+      cursor: not-allowed;
+      opacity: .48;
+    }
+    .tabbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+    .tab {
+      padding: 7px 11px;
+      border-color: transparent;
+      background: transparent;
+      color: var(--muted);
+    }
+    .tab.active {
+      border-color: #c9d7ef;
+      background: #eef4ff;
+      color: #123b88;
+    }
     .list { overflow: auto; padding: 10px; }
     .artifact {
       width: 100%;
@@ -417,7 +486,7 @@ function viewerHtml(title) {
     .current { min-width: 0; }
     .current strong { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .current span { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .layout { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+    .layout { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
     .previewShell { min-width: 0; min-height: 0; padding: 14px; }
     .preview {
       width: 100%;
@@ -427,6 +496,31 @@ function viewerHtml(title) {
       background: white;
       box-shadow: var(--shadow);
       overflow: hidden;
+    }
+    .editor {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      resize: none;
+      outline: none;
+      padding: 18px;
+      color: #111827;
+      background: #fbfcff;
+      font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .versionsPane {
+      height: 100%;
+      overflow: auto;
+      padding: 18px;
+      background: #fbfcff;
+    }
+    .empty {
+      height: 100%;
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+      text-align: center;
+      padding: 24px;
     }
     iframe { display: block; width: 100%; height: 100%; border: 0; background: white; }
     pre {
@@ -441,15 +535,17 @@ function viewerHtml(title) {
     .markdown { height: 100%; overflow: auto; padding: 24px; line-height: 1.65; }
     .markdown h1, .markdown h2, .markdown h3 { margin-top: 0; }
     .markdown code { background: #eef2f7; padding: 2px 5px; border-radius: 4px; }
-    .side {
-      min-height: 0;
-      overflow: auto;
-      border-left: 1px solid var(--line);
-      background: #fbfcff;
-      padding: 14px;
+    .version {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 11px;
+      margin-bottom: 8px;
+      background: white;
     }
-    .side h2 { margin: 0 0 10px; font-size: 13px; color: #293444; }
-    .version { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; background: white; }
     .version .time { font-size: 12px; color: var(--muted); }
     .version .hash { margin-top: 4px; font-size: 11px; color: #7b8796; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     @media (max-width: 900px) {
@@ -457,7 +553,7 @@ function viewerHtml(title) {
       aside { min-height: auto; max-height: 38vh; }
       main { min-height: 62vh; }
       .layout { grid-template-columns: 1fr; }
-      .side { display: none; }
+      .topbar { flex-wrap: wrap; height: auto; padding: 10px 14px; }
     }
   </style>
 </head>
@@ -480,25 +576,34 @@ function viewerHtml(title) {
         <strong id="currentName">No artifact selected</strong>
         <span id="currentMeta">Create an HTML or Markdown file in the artifact root.</span>
       </div>
-      <button id="copyPath">Copy Path</button>
+      <div class="tabbar" role="tablist" aria-label="Artifact views">
+        <button class="tab active" id="tabPreview">Preview</button>
+        <button class="tab" id="tabCode">Code</button>
+        <button class="tab" id="tabVersions">Versions</button>
+      </div>
+      <div class="toolbar">
+        <button id="saveCode" class="primary" disabled>Save</button>
+        <button id="copyPath">Copy Path</button>
+      </div>
     </div>
     <div class="layout">
       <div class="previewShell"><div class="preview" id="preview"></div></div>
-      <section class="side">
-        <h2>Version History</h2>
-        <div id="history"></div>
-      </section>
     </div>
   </main>
   <script>
-    const state = { artifacts: [], selected: null };
+    const state = { artifacts: [], selected: null, view: "preview", source: "", dirty: false, history: [] };
     const listEl = document.getElementById("list");
     const previewEl = document.getElementById("preview");
-    const historyEl = document.getElementById("history");
     const currentName = document.getElementById("currentName");
     const currentMeta = document.getElementById("currentMeta");
     const statusEl = document.getElementById("status");
     const dotEl = document.getElementById("dot");
+    const saveCode = document.getElementById("saveCode");
+    const tabs = {
+      preview: document.getElementById("tabPreview"),
+      code: document.getElementById("tabCode"),
+      versions: document.getElementById("tabVersions")
+    };
 
     function escapeHtml(text) {
       return String(text).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
@@ -545,6 +650,8 @@ function viewerHtml(title) {
         \`;
         button.onclick = async () => {
           state.selected = artifact.id;
+          state.dirty = false;
+          state.source = "";
           renderList();
           await renderSelected();
         };
@@ -552,49 +659,131 @@ function viewerHtml(title) {
       }
     }
 
+    function setView(view) {
+      state.view = view;
+      for (const [name, button] of Object.entries(tabs)) {
+        button.classList.toggle("active", name === view);
+      }
+      renderSelected();
+    }
+
+    async function loadSelectedData(artifact) {
+      const [source, history] = await Promise.all([
+        fetch("/raw/" + artifact.id + "?ts=" + Date.now(), { cache: "no-store" }).then(response => response.text()),
+        fetch("/api/artifacts/" + artifact.id + "/history", { cache: "no-store" }).then(response => response.json())
+      ]);
+      if (!state.dirty) state.source = source;
+      state.history = history;
+    }
+
     async function renderSelected() {
       const artifact = state.artifacts.find(item => item.id === state.selected);
       if (!artifact) {
-        previewEl.innerHTML = "<pre>No artifacts found.</pre>";
-        historyEl.innerHTML = "";
+        previewEl.innerHTML = '<div class="empty">No artifacts found.<br>Create an HTML or Markdown file under the artifact root.</div>';
+        saveCode.disabled = true;
         return;
       }
       currentName.textContent = artifact.name;
       currentMeta.textContent = artifact.path + " · " + artifact.type + " · " + artifact.size + " bytes";
-      if (artifact.type === "html" || artifact.type === "svg") {
-        previewEl.innerHTML = \`<iframe src="/raw/\${artifact.id}?ts=\${Date.now()}"></iframe>\`;
-      } else {
-        const text = await (await fetch("/raw/" + artifact.id + "?ts=" + Date.now(), { cache: "no-store" })).text();
-        if (artifact.type === "markdown") {
-          previewEl.innerHTML = '<div class="markdown">' + markdownToHtml(text) + '</div>';
-        } else {
-          previewEl.innerHTML = "<pre>" + escapeHtml(text) + "</pre>";
-        }
+      await loadSelectedData(artifact);
+      saveCode.disabled = !state.dirty;
+
+      if (state.view === "code") {
+        previewEl.innerHTML = '<textarea class="editor" id="editor" spellcheck="false"></textarea>';
+        const editor = document.getElementById("editor");
+        editor.value = state.source;
+        editor.oninput = () => {
+          state.source = editor.value;
+          state.dirty = true;
+          saveCode.disabled = false;
+          statusEl.textContent = "unsaved changes";
+        };
+        editor.focus();
+        return;
       }
-      await renderHistory(artifact.id);
+
+      if (state.view === "versions") {
+        renderVersions(artifact);
+        return;
+      }
+
+      renderPreview(artifact, state.source);
     }
 
-    async function renderHistory(id) {
-      const history = await (await fetch("/api/artifacts/" + id + "/history", { cache: "no-store" })).json();
-      historyEl.innerHTML = "";
-      for (const version of [...history].reverse()) {
+    function renderPreview(artifact, text) {
+      if (artifact.type === "html" || artifact.type === "svg") {
+        previewEl.innerHTML = \`<iframe src="/raw/\${artifact.id}?ts=\${Date.now()}"></iframe>\`;
+      } else if (artifact.type === "markdown") {
+        previewEl.innerHTML = '<div class="markdown">' + markdownToHtml(text) + '</div>';
+      } else {
+        previewEl.innerHTML = "<pre>" + escapeHtml(text) + "</pre>";
+      }
+    }
+
+    function renderVersions(artifact) {
+      previewEl.innerHTML = '<div class="versionsPane" id="versionsPane"></div>';
+      const versionsPane = document.getElementById("versionsPane");
+      if (state.history.length === 0) {
+        versionsPane.innerHTML = '<div class="empty">No versions yet.</div>';
+        return;
+      }
+      for (const version of [...state.history].reverse()) {
         const div = document.createElement("div");
         div.className = "version";
         div.innerHTML = \`
-          <div class="time">\${escapeHtml(new Date(version.createdAt).toLocaleString())} · \${escapeHtml(version.reason)}</div>
-          <div class="hash">\${escapeHtml(version.hash.slice(0, 16))}</div>
+          <div>
+            <div class="time">\${escapeHtml(new Date(version.createdAt).toLocaleString())} · \${escapeHtml(version.reason)}</div>
+            <div class="hash">\${escapeHtml(version.hash.slice(0, 16))}</div>
+          </div>
+          <div>
+            <button data-preview="\${escapeHtml(version.id)}">Preview</button>
+            <button class="primary" data-restore="\${escapeHtml(version.id)}">Restore</button>
+          </div>
         \`;
-        div.onclick = () => {
-          const artifact = state.artifacts.find(item => item.id === state.selected);
-          if (artifact && (artifact.type === "html" || artifact.type === "svg")) {
-            previewEl.innerHTML = \`<iframe src="/version/\${id}/\${version.id}"></iframe>\`;
+        div.querySelector("[data-preview]").onclick = () => {
+          if (artifact.type === "html" || artifact.type === "svg") {
+            previewEl.innerHTML = \`<iframe src="/version/\${artifact.id}/\${version.id}"></iframe>\`;
+          } else {
+            window.open(\`/version/\${artifact.id}/\${version.id}\`, "_blank");
           }
         };
-        historyEl.appendChild(div);
+        div.querySelector("[data-restore]").onclick = async () => {
+          if (!confirm("Restore this version into the current artifact file?")) return;
+          await fetch("/api/artifacts/" + artifact.id + "/restore", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ versionId: version.id })
+          });
+          state.dirty = false;
+          await loadArtifacts();
+          setView("preview");
+        };
+        versionsPane.appendChild(div);
       }
     }
 
     document.getElementById("refresh").onclick = loadArtifacts;
+    tabs.preview.onclick = () => setView("preview");
+    tabs.code.onclick = () => setView("code");
+    tabs.versions.onclick = () => setView("versions");
+    saveCode.onclick = async () => {
+      if (!state.selected) return;
+      const response = await fetch("/raw/" + state.selected, {
+        method: "PUT",
+        headers: { "content-type": "text/plain; charset=utf-8" },
+        body: state.source
+      });
+      if (!response.ok) {
+        statusEl.textContent = "save failed";
+        dotEl.style.background = "#f97066";
+        return;
+      }
+      state.dirty = false;
+      saveCode.disabled = true;
+      statusEl.textContent = "saved " + new Date().toLocaleTimeString();
+      await loadArtifacts();
+      setView("preview");
+    };
     document.getElementById("openRaw").onclick = () => {
       if (state.selected) window.open("/raw/" + state.selected, "_blank");
     };
@@ -606,6 +795,7 @@ function viewerHtml(title) {
     const events = new EventSource("/events");
     events.onmessage = async (message) => {
       const event = JSON.parse(message.data);
+      if (state.dirty) return;
       statusEl.textContent = event.type === "error" ? event.message : "updated " + new Date().toLocaleTimeString();
       dotEl.style.background = event.type === "error" ? "#f97066" : "#32d583";
       const selectedPath = state.artifacts.find(item => item.id === state.selected)?.path;
@@ -660,7 +850,38 @@ export async function startServer(options) {
         sendJson(response, 200, await store.history(historyMatch[1]));
         return;
       }
+      const restoreMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)\/restore$/);
+      if (restoreMatch && request.method === "POST") {
+        const body = await readRequestBody(request);
+        const payload = JSON.parse(body.toString("utf8") || "{}");
+        if (!payload.versionId) {
+          sendJson(response, 400, { error: "versionId_required" });
+          return;
+        }
+        const restored = await store.restoreVersion(restoreMatch[1], payload.versionId);
+        if (!restored) {
+          notFound(response);
+          return;
+        }
+        sendJson(response, 200, {
+          ok: true,
+          path: restored.relative,
+          hash: restored.hash
+        });
+        return;
+      }
       const rawMatch = url.pathname.match(/^\/raw\/([^/]+)$/);
+      if (rawMatch && request.method === "PUT") {
+        const body = await readRequestBody(request);
+        const artifact = await store.writeArtifact(rawMatch[1], body, "editor-save");
+        sendJson(response, 200, {
+          ok: true,
+          path: artifact.relative,
+          hash: artifact.hash,
+          size: artifact.buffer.length
+        });
+        return;
+      }
       if (rawMatch) {
         const artifact = await store.readArtifact(rawMatch[1]);
         response.writeHead(200, {

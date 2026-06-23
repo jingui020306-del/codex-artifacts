@@ -11,7 +11,10 @@ Codex is excellent at editing real project files, running tests, and using your 
 - Auto-refreshes HTML and SVG previews
 - Renders Markdown and text artifacts
 - Lists multiple artifacts in a sidebar
+- Provides Preview, Code, and Versions tabs
+- Lets you edit artifact source in the browser and save back to disk
 - Records version snapshots on every change
+- Restores previous versions into the current artifact file
 - Exposes local JSON APIs and server-sent events
 - Uses no runtime dependencies
 
@@ -113,7 +116,9 @@ The UI shows recent versions in the right sidebar. For HTML and SVG files, click
 ```text
 GET /api/artifacts
 GET /api/artifacts/:id/history
+POST /api/artifacts/:id/restore
 GET /raw/:id
+PUT /raw/:id
 GET /version/:id/:versionId
 GET /events
 GET /health
@@ -135,12 +140,14 @@ Current capabilities:
 - Multi-artifact sidebar
 - File-backed artifacts
 - Version snapshots
+- Browser source editor
+- Version restore
 - HTML/Markdown/text rendering
 
 Not yet implemented:
 
 - React/Sandpack multi-file runtime
-- Artifact comments or inline editing
+- Artifact comments
 - Chat-message-level artifact provenance
 - Built-in diff view between versions
 - Packaged desktop app
