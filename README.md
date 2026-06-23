@@ -1,8 +1,10 @@
 # Codex Artifacts
 
-A local Claude Artifacts-style live preview panel for Codex-generated artifacts.
+Claude Artifacts-style live workspace for OpenAI Codex.
 
-Codex is excellent at editing real project files, running tests, and using your terminal. What it does not currently provide is a Claude Artifacts-style live panel where you can watch an HTML report, module map, or before/after comparison update as the agent edits it.
+`codex-artifacts` gives Codex a local artifact panel: a side workspace where AI-generated HTML, Markdown, SVG, JSON, CSV, CSS, JavaScript, and text artifacts can be previewed, edited, versioned, and restored while Codex works on real project files.
+
+Codex is excellent at editing repositories, running tests, and using your terminal. What it does not currently provide is a Claude Artifacts-style workspace where you can watch a generated report, module map, app mockup, or before/after comparison evolve live. This project fills that gap.
 
 `codex-artifacts` fills that gap with a small local server:
 
@@ -17,6 +19,8 @@ Codex is excellent at editing real project files, running tests, and using your 
 - Restores previous versions into the current artifact file
 - Exposes local JSON APIs and server-sent events
 - Uses no runtime dependencies
+
+It is not affiliated with Anthropic or OpenAI. It is an open-source compatibility layer inspired by the Claude Artifacts workflow, built for local Codex sessions.
 
 It is designed for prompts like:
 
@@ -126,15 +130,28 @@ GET /health
 
 The `/events` endpoint uses server-sent events so the UI can react to file changes without manual refresh.
 
-## How It Compares To Claude Artifacts
+## Claude Artifacts-Style Parity Map
 
-This project aims to give Codex the most important artifact loop:
+This project aims to reproduce the practical Claude Artifacts loop for Codex:
 
 ```text
-agent edits file -> live preview updates -> user watches and steers
+agent creates artifact -> preview opens beside the work -> user edits/steers -> versions are preserved
 ```
 
-Current capabilities:
+| Claude Artifacts concept | Codex Artifacts support |
+|---|---|
+| Dedicated artifact window separate from chat | Local browser workspace |
+| Preview generated content | HTML, SVG, Markdown, and text previews |
+| Continue modifying an artifact | Codex updates files; browser refreshes live |
+| Edit artifact source | Code tab saves back to disk |
+| Revisit previous versions | Versions tab with snapshots |
+| Restore an earlier artifact | Restore action writes the version back |
+| Share/publish | File-backed artifacts can be committed or deployed |
+| React component runtime | Planned via Sandpack/WebContainers |
+| Chat-message provenance | Planned |
+| Hosted public share links | Planned |
+
+Current release:
 
 - Live preview panel
 - Multi-artifact sidebar
@@ -144,12 +161,14 @@ Current capabilities:
 - Version restore
 - HTML/Markdown/text rendering
 
-Not yet implemented:
+Roadmap to get closer to Claude Artifacts:
 
 - React/Sandpack multi-file runtime
 - Artifact comments
 - Chat-message-level artifact provenance
 - Built-in diff view between versions
+- Export/share bundle
+- Optional hosted publish target
 - Packaged desktop app
 
 Those are good next milestones.
