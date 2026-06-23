@@ -57,13 +57,20 @@ How do we imitate Claude's in-place Markdown edit request flow when Codex is out
 
 ### Answer
 
-Unresolved.
+Resolved: the first `ArtifactEditRequest` prototype is implemented.
 
-Expected output: prototype selection capture, pending `ArtifactEditRequest` storage, and a copyable/consumable instruction payload that Codex can apply to the `ActiveArtifactTarget`.
+The artifact window can create a pending edit request for a selected Markdown/text region and returns a copyable Codex payload. Requests are stored under `.codex-artifacts/edit-requests/` as JSON records containing:
+
+- `request`: the structured `ArtifactEditRequest`
+- `prompt`: the Codex-ready instruction payload
+
+Known verification boundary: the HTTP request path and file persistence are verified. Browser automation could open the page and inspect the Markdown preview, but did not successfully create a native text selection through automated drag; manual browser verification is still needed for the floating selection button.
+
+Next implementation work should move to #4 or deepen #3 with stronger manual/E2E coverage before adding broader features.
 
 ## #4: How Should Runtime Errors Become Agent Repair Requests?
 
-Blocked by: #2  
+Blocked by: none (#2 and #3 request shape resolved)
 Type: Prototype
 
 ### Question

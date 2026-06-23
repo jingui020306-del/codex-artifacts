@@ -200,6 +200,7 @@ class ArtifactStore {
     this.rootDir = rootDir;
     this.metaDir = path.join(rootDir, ".codex-artifacts");
     this.versionDir = path.join(this.metaDir, "versions");
+    this.editRequestDir = path.join(this.metaDir, "edit-requests");
     this.manifestPath = path.join(this.metaDir, "manifest.json");
     this.manifest = { artifacts: {} };
     this.lastHashes = new Map();
@@ -210,6 +211,7 @@ class ArtifactStore {
   async init({ demo }) {
     if (demo) await maybeCreateDemo(this.rootDir);
     await ensureDir(this.versionDir);
+    await ensureDir(this.editRequestDir);
     await this.loadManifest();
     await this.snapshotAll("initial");
     this.startPolling();
@@ -302,6 +304,86 @@ class ArtifactStore {
     if (!version) return null;
     await this.writeArtifact(id, version.buffer, `restore:${versionId}`);
     return this.readArtifact(id);
+  }
+
+  buildEditPrompt({ request, relative }) {
+    const lines = [
+      "Codex Artifact Edit Request",
+      "",
+      `Artifact: ${relative}`,
+      `Artifact ID: ${request.artifactId}`,
+      `Request ID: ${request.id}`,
+      `Source: ${request.source}`,
+      "",
+      "Instruction:",
+      request.instruction
+    ];
+
+    if (request.selection) {
+      lines.push(
+        "",
+        "Selected text:",
+        request.selection.text,
+        "",
+        `Selection offsets: ${request.selection.startOffset}..${request.selection.endOffset}`
+      );
+    }
+
+    lines.push(
+      "",
+      "Apply this change only to the active artifact unless the user explicitly broadens the scope.",
+      "After editing, report what changed, before/after evidence, and any uncertainty."
+    );
+
+    return lines.join("\n");
+  }
+
+  async createEditRequest(id, payload) {
+    const { relative } = this.resolveArtifact(id);
+    const instruction = String(payload.instruction || "").trim();
+    if (!instruction) {
+      const error = new Error("instruction_required");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const allowedSources = new Set(["selection", "whole-artifact", "runtime-error"]);
+    const source = allowedSources.has(payload.source) ? payload.source : "whole-artifact";
+    const selection = payload.selection && typeof payload.selection.text === "string"
+      ? {
+          startOffset: Number.isFinite(payload.selection.startOffset) ? payload.selection.startOffset : -1,
+          endOffset: Number.isFinite(payload.selection.endOffset) ? payload.selection.endOffset : -1,
+          text: payload.selection.text.slice(0, 12000)
+        }
+      : null;
+    const createdAt = new Date().toISOString();
+    const request = {
+      id: `${nowIsoCompact()}-${crypto.randomUUID().slice(0, 8)}`,
+      artifactId: id,
+      artifactPath: relative,
+      source,
+      instruction,
+      selection,
+      runtimeError: payload.runtimeError || null,
+      createdAt,
+      status: "pending"
+    };
+    const prompt = this.buildEditPrompt({ request, relative });
+    const record = { request, prompt };
+    await ensureDir(this.editRequestDir);
+    await fs.writeFile(
+      path.join(this.editRequestDir, `${request.id}.json`),
+      JSON.stringify(record, null, 2) + "\n",
+      "utf8"
+    );
+    this.broadcast({
+      type: "artifact.edit_request.created",
+      path: relative,
+      id,
+      requestId: request.id,
+      at: createdAt
+    });
+    return record;
   }
 
   async snapshotAll(reason) {
@@ -631,6 +713,90 @@ function viewerHtml(title) {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .selectionAction {
+      position: fixed;
+      z-index: 20;
+      display: none;
+      border-color: #202123;
+      background: #202123;
+      color: white;
+      box-shadow: 0 10px 28px rgba(17, 24, 39, .24);
+    }
+    .selectionAction.visible { display: inline-flex; }
+    .modalBackdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(15, 23, 42, .32);
+    }
+    .modalBackdrop.visible { display: flex; }
+    .modal {
+      width: min(720px, 100%);
+      max-height: min(760px, calc(100vh - 36px));
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      gap: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: white;
+      box-shadow: 0 24px 80px rgba(15, 23, 42, .24);
+      padding: 16px;
+    }
+    .modalTitle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modalTitle strong { font-size: 15px; }
+    .selectedText {
+      max-height: 110px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #f8fafc;
+      padding: 10px;
+      color: #475467;
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .instructionInput {
+      width: 100%;
+      min-height: 92px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 10px;
+      font: inherit;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .requestPayload {
+      display: none;
+      min-height: 150px;
+      max-height: 260px;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #101828;
+      color: #f8fafc;
+      padding: 12px;
+      white-space: pre-wrap;
+      font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .requestPayload.visible { display: block; }
+    .modalActions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     main.artifactStage {
       min-height: 0;
       height: auto;
@@ -676,8 +842,24 @@ function viewerHtml(title) {
   <main class="artifactStage">
     <div class="preview" id="preview"></div>
   </main>
+  <button id="selectionAction" class="selectionAction">Edit with Codex</button>
+  <div id="editModal" class="modalBackdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+      <div class="modalTitle">
+        <strong id="editModalTitle">Edit with Codex</strong>
+        <button id="closeEditModal" aria-label="Close">Close</button>
+      </div>
+      <div id="selectedText" class="selectedText"></div>
+      <textarea id="instructionInput" class="instructionInput" placeholder="Describe how Codex should change the selected text."></textarea>
+      <pre id="requestPayload" class="requestPayload"></pre>
+      <div class="modalActions">
+        <button id="copyEditPayload" disabled>Copy payload</button>
+        <button id="createEditRequest" class="primary">Create request</button>
+      </div>
+    </div>
+  </div>
   <script>
-    const state = { artifacts: [], selected: null, selectedVersion: "current", view: "preview", source: "", dirty: false, history: [] };
+    const state = { artifacts: [], selected: null, selectedVersion: "current", view: "preview", source: "", dirty: false, history: [], selectedRange: null, editPrompt: "" };
     const artifactSwitcher = document.getElementById("artifactSwitcher");
     const versionSelect = document.getElementById("versionSelect");
     const previewEl = document.getElementById("preview");
@@ -687,6 +869,14 @@ function viewerHtml(title) {
     const dotEl = document.getElementById("dot");
     const saveCode = document.getElementById("saveCode");
     const restoreVersion = document.getElementById("restoreVersion");
+    const selectionAction = document.getElementById("selectionAction");
+    const editModal = document.getElementById("editModal");
+    const selectedText = document.getElementById("selectedText");
+    const instructionInput = document.getElementById("instructionInput");
+    const requestPayload = document.getElementById("requestPayload");
+    const copyEditPayload = document.getElementById("copyEditPayload");
+    const createEditRequest = document.getElementById("createEditRequest");
+    const closeEditModalButton = document.getElementById("closeEditModal");
     const tabs = {
       preview: document.getElementById("tabPreview"),
       code: document.getElementById("tabCode")
@@ -694,6 +884,101 @@ function viewerHtml(title) {
 
     function escapeHtml(text) {
       return String(text).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    }
+
+    function selectedArtifact() {
+      return state.artifacts.find(item => item.id === state.selected) || null;
+    }
+
+    function canCreateSelectionRequest(artifact) {
+      return Boolean(
+        artifact &&
+        state.view === "preview" &&
+        state.selectedVersion === "current" &&
+        (artifact.type === "markdown" || artifact.type === "text" || artifact.type === "json" || artifact.type === "csv")
+      );
+    }
+
+    function clearSelectionAction() {
+      selectionAction.classList.remove("visible");
+      state.selectedRange = null;
+    }
+
+    function selectionOffsets(selectionText) {
+      const startOffset = state.source.indexOf(selectionText);
+      return {
+        startOffset,
+        endOffset: startOffset >= 0 ? startOffset + selectionText.length : -1,
+        text: selectionText
+      };
+    }
+
+    function capturePreviewSelection() {
+      const artifact = selectedArtifact();
+      if (!canCreateSelectionRequest(artifact)) {
+        clearSelectionAction();
+        return;
+      }
+      const selection = window.getSelection();
+      const selectionText = selection ? selection.toString().trim() : "";
+      if (!selection || !selectionText || !previewEl.contains(selection.anchorNode)) {
+        clearSelectionAction();
+        return;
+      }
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      state.selectedRange = selectionOffsets(selectionText);
+      selectionAction.style.left = Math.min(rect.left, window.innerWidth - 170) + "px";
+      selectionAction.style.top = Math.max(10, rect.top - 42) + "px";
+      selectionAction.classList.add("visible");
+    }
+
+    function openEditModal() {
+      if (!state.selectedRange) return;
+      selectedText.textContent = state.selectedRange.text;
+      instructionInput.value = "";
+      requestPayload.textContent = "";
+      requestPayload.classList.remove("visible");
+      copyEditPayload.disabled = true;
+      createEditRequest.disabled = false;
+      editModal.classList.add("visible");
+      editModal.setAttribute("aria-hidden", "false");
+      selectionAction.classList.remove("visible");
+      instructionInput.focus();
+    }
+
+    function closeEditModal() {
+      editModal.classList.remove("visible");
+      editModal.setAttribute("aria-hidden", "true");
+    }
+
+    async function submitEditRequest() {
+      const instruction = instructionInput.value.trim();
+      if (!state.selected || !state.selectedRange || !instruction) {
+        statusEl.textContent = "instruction required";
+        return;
+      }
+      createEditRequest.disabled = true;
+      const response = await fetch("/api/artifacts/" + state.selected + "/edit-requests", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          source: "selection",
+          instruction,
+          selection: state.selectedRange
+        })
+      });
+      if (!response.ok) {
+        statusEl.textContent = "edit request failed";
+        createEditRequest.disabled = false;
+        return;
+      }
+      const result = await response.json();
+      state.editPrompt = result.prompt;
+      requestPayload.textContent = result.prompt;
+      requestPayload.classList.add("visible");
+      copyEditPayload.disabled = false;
+      statusEl.textContent = "edit request ready";
     }
 
     function markdownToHtml(markdown) {
@@ -777,6 +1062,7 @@ function viewerHtml(title) {
 
     async function renderSelected() {
       const artifact = state.artifacts.find(item => item.id === state.selected);
+      clearSelectionAction();
       if (!artifact) {
         previewEl.innerHTML = '<div class="empty">No artifacts found.<br>Create an HTML or Markdown file under the artifact root.</div>';
         saveCode.disabled = true;
@@ -825,15 +1111,30 @@ function viewerHtml(title) {
       state.selectedVersion = "current";
       state.dirty = false;
       state.source = "";
+      state.editPrompt = "";
       await renderSelected();
     };
     versionSelect.onchange = async () => {
       state.selectedVersion = versionSelect.value;
       state.dirty = false;
+      state.editPrompt = "";
       await renderSelected();
     };
     tabs.preview.onclick = () => setView("preview");
     tabs.code.onclick = () => setView("code");
+    previewEl.addEventListener("mouseup", () => setTimeout(capturePreviewSelection, 0));
+    previewEl.addEventListener("keyup", () => setTimeout(capturePreviewSelection, 0));
+    selectionAction.onclick = openEditModal;
+    closeEditModalButton.onclick = closeEditModal;
+    editModal.addEventListener("click", (event) => {
+      if (event.target === editModal) closeEditModal();
+    });
+    createEditRequest.onclick = submitEditRequest;
+    copyEditPayload.onclick = async () => {
+      if (!state.editPrompt) return;
+      await navigator.clipboard.writeText(state.editPrompt);
+      statusEl.textContent = "edit payload copied";
+    };
     saveCode.onclick = async () => {
       if (!state.selected || state.selectedVersion !== "current") return;
       const response = await fetch("/raw/" + state.selected, {
@@ -937,6 +1238,18 @@ export async function startServer(options) {
         sendJson(response, 200, await store.history(historyMatch[1]));
         return;
       }
+      const editRequestMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)\/edit-requests$/);
+      if (editRequestMatch && request.method === "POST") {
+        const body = await readRequestBody(request);
+        const payload = JSON.parse(body.toString("utf8") || "{}");
+        const record = await store.createEditRequest(editRequestMatch[1], payload);
+        sendJson(response, 201, {
+          ok: true,
+          request: record.request,
+          prompt: record.prompt
+        });
+        return;
+      }
       const restoreMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)\/restore$/);
       if (restoreMatch && request.method === "POST") {
         const body = await readRequestBody(request);
@@ -1006,7 +1319,7 @@ export async function startServer(options) {
       }
       notFound(response);
     } catch (error) {
-      sendJson(response, 500, { error: error.message });
+      sendJson(response, error.statusCode || 500, { error: error.message });
     }
   });
 

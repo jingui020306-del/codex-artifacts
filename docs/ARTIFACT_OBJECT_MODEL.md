@@ -163,7 +163,7 @@ The current server can keep scanning an artifact directory, but API responses sh
 
 - `GET /api/artifacts` should return `Artifact[]`.
 - `GET /api/artifacts/:id/history` should return `ArtifactVersion[]`.
-- Future edit endpoints should read and write `ArtifactEditRequest`.
+- `POST /api/artifacts/:id/edit-requests` writes an `ArtifactEditRequest`.
 - Runtime error capture should produce an `ArtifactEditRequest`, not a loose console log.
 
 This is the boundary that keeps future work close to Claude Artifacts. If a proposed object does not support artifact preview, version selection, edit requests, runtime repair, copy/download, library, or share/publish behavior, it belongs outside the core parity model.

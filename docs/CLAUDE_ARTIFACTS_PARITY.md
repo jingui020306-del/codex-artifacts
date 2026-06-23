@@ -54,6 +54,7 @@ Implemented:
 - Version restore
 - Live reload from file changes
 - HTML, SVG, Markdown, and text preview
+- Pending `ArtifactEditRequest` creation for selection-scoped edits
 
 Partially matching:
 
@@ -61,10 +62,10 @@ Partially matching:
 - Multiple artifacts: compact selector exists, but not yet tied to Codex conversation targeting.
 - Version selector: compact selector exists, but not yet a full Claude-like version timeline.
 - Artifact object model: documented in [ARTIFACT_OBJECT_MODEL.md](ARTIFACT_OBJECT_MODEL.md), but not fully reflected in API responses yet.
+- In-place "Edit with Claude" text selection flow: prototype exists for Markdown/text selections, but still hands a copyable Codex payload to the user instead of sending directly into Codex chat.
 
 Not yet matching:
 
-- In-place "Edit with Claude" text selection flow
 - "Try fixing with Claude" error flow
 - Publish/share/embed flow
 - Persistent artifact library across projects
@@ -94,8 +95,8 @@ Goal: match the Claude artifact iteration loop.
 
 1. Allow text selection inside Markdown/plain text artifacts.
 2. Show an "Edit with Codex" action near selected text.
-3. Store pending edit requests as structured artifact instructions.
-4. Provide a copyable or file-backed prompt that Codex can consume to apply the edit.
+3. Store pending edit requests as structured artifact instructions. Implemented in `.codex-artifacts/edit-requests/`.
+4. Provide a copyable or file-backed prompt that Codex can consume to apply the edit. Implemented as a copyable payload returned from the request API.
 
 ### Phase 3: Error Repair Flow
 

@@ -19,6 +19,7 @@ Codex is excellent at editing repositories, running tests, and using your termin
 - Records version snapshots on every change
 - Restores previous versions into the current artifact file
 - Defines artifacts as user-facing objects, with files acting as local backing storage
+- Creates pending "Edit with Codex" requests from selected Markdown/text
 - Exposes local JSON APIs and server-sent events
 - Uses no runtime dependencies
 
@@ -122,6 +123,7 @@ The UI exposes versions through a compact version selector. For HTML and SVG fil
 ```text
 GET /api/artifacts
 GET /api/artifacts/:id/history
+POST /api/artifacts/:id/edit-requests
 POST /api/artifacts/:id/restore
 GET /raw/:id
 PUT /raw/:id
@@ -146,6 +148,7 @@ agent creates artifact -> preview opens beside the work -> user edits/steers -> 
 | Preview generated content | HTML, SVG, Markdown, and text previews |
 | Continue modifying an artifact | Codex updates files; browser refreshes live |
 | Edit artifact source | Code tab saves back to disk |
+| Edit selected artifact text | Prototype creates a pending `ArtifactEditRequest` and copyable Codex payload |
 | Revisit previous versions | Compact version selector with snapshots |
 | Restore an earlier artifact | Restore action writes the version back |
 | Share/publish | File-backed artifacts can be committed or deployed |
@@ -164,10 +167,10 @@ Current release:
 - Version restore
 - HTML/Markdown/text rendering
 - Documented artifact object model
+- Selection-scoped "Edit with Codex" request prototype
 
 Roadmap to get closer to Claude Artifacts:
 
-- In-place "Edit with Codex" request flow
 - "Try fixing with Codex" runtime-error flow
 - API migration from raw file list to artifact objects
 - React/Sandpack multi-file runtime
