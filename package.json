@@ -1,0 +1,26 @@
+{
+  "name": "codex-artifacts",
+  "version": "0.1.0",
+  "description": "A local Claude Artifacts-style live preview panel for Codex-generated HTML, Markdown, and text artifacts.",
+  "type": "module",
+  "bin": {
+    "codex-artifacts": "./bin/codex-artifacts.js"
+  },
+  "scripts": {
+    "start": "node ./bin/codex-artifacts.js",
+    "check": "node --check ./bin/codex-artifacts.js && node --check ./src/server.js"
+  },
+  "keywords": [
+    "codex",
+    "artifacts",
+    "claude-artifacts",
+    "live-preview",
+    "ai-coding",
+    "html-preview"
+  ],
+  "author": "Jingui",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}

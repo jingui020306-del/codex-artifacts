@@ -1,0 +1,725 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import fsSync from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+
+const SUPPORTED_EXTENSIONS = new Set([
+  ".html",
+  ".htm",
+  ".md",
+  ".markdown",
+  ".txt",
+  ".json",
+  ".csv",
+  ".svg",
+  ".css",
+  ".js"
+]);
+
+const TEXT_CONTENT_TYPES = new Map([
+  [".html", "text/html; charset=utf-8"],
+  [".htm", "text/html; charset=utf-8"],
+  [".md", "text/markdown; charset=utf-8"],
+  [".markdown", "text/markdown; charset=utf-8"],
+  [".txt", "text/plain; charset=utf-8"],
+  [".json", "application/json; charset=utf-8"],
+  [".csv", "text/csv; charset=utf-8"],
+  [".svg", "image/svg+xml; charset=utf-8"],
+  [".css", "text/css; charset=utf-8"],
+  [".js", "text/javascript; charset=utf-8"]
+]);
+
+const DEFAULT_DEMO = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Codex Artifact</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #f6f8fb;
+      color: #17202a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    main {
+      width: min(880px, calc(100vw - 40px));
+      display: grid;
+      gap: 16px;
+    }
+    section {
+      border: 1px solid #dbe3ef;
+      border-radius: 8px;
+      background: white;
+      padding: 28px;
+      box-shadow: 0 18px 48px rgba(20, 32, 50, 0.08);
+    }
+    h1 { margin: 0 0 10px; font-size: 34px; }
+    p { margin: 0; color: #566273; line-height: 1.65; }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+      <h1>Codex Artifacts is live</h1>
+      <p>Edit this file and the preview will refresh automatically.</p>
+    </section>
+  </main>
+</body>
+</html>
+`;
+
+function nowIsoCompact() {
+  return new Date().toISOString().replace(/[:.]/g, "-");
+}
+
+function sha256(buffer) {
+  return crypto.createHash("sha256").update(buffer).digest("hex");
+}
+
+function artifactType(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".html" || ext === ".htm") return "html";
+  if (ext === ".md" || ext === ".markdown") return "markdown";
+  if (ext === ".svg") return "svg";
+  if (ext === ".json") return "json";
+  if (ext === ".csv") return "csv";
+  if (ext === ".css" || ext === ".js" || ext === ".txt") return "text";
+  return "file";
+}
+
+function contentType(filePath) {
+  return TEXT_CONTENT_TYPES.get(path.extname(filePath).toLowerCase()) || "application/octet-stream";
+}
+
+function encodeId(relativePath) {
+  return Buffer.from(relativePath).toString("base64url");
+}
+
+function decodeId(id) {
+  return Buffer.from(id, "base64url").toString("utf8");
+}
+
+function isInside(parent, child) {
+  const relative = path.relative(parent, child);
+  return relative && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+function sendJson(response, status, data) {
+  const body = JSON.stringify(data, null, 2);
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(body),
+    "cache-control": "no-store"
+  });
+  response.end(body);
+}
+
+function sendText(response, status, text, type = "text/plain; charset=utf-8") {
+  response.writeHead(status, {
+    "content-type": type,
+    "content-length": Buffer.byteLength(text),
+    "cache-control": "no-store"
+  });
+  response.end(text);
+}
+
+function notFound(response) {
+  sendJson(response, 404, { error: "not_found" });
+}
+
+async function ensureDir(dir) {
+  await fs.mkdir(dir, { recursive: true });
+}
+
+async function maybeCreateDemo(rootDir) {
+  await ensureDir(rootDir);
+  const entries = await fs.readdir(rootDir);
+  const visible = entries.filter((entry) => !entry.startsWith("."));
+  if (visible.length > 0) return;
+  await fs.writeFile(path.join(rootDir, "live.html"), DEFAULT_DEMO, "utf8");
+  await fs.writeFile(
+    path.join(rootDir, "notes.md"),
+    "# Notes\n\nThis Markdown artifact is rendered live beside HTML artifacts.\n",
+    "utf8"
+  );
+}
+
+async function walkArtifacts(rootDir, dir = rootDir, results = []) {
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name === ".codex-artifacts" || entry.name === "node_modules") continue;
+    if (entry.name.startsWith(".")) continue;
+    const absolute = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await walkArtifacts(rootDir, absolute, results);
+      continue;
+    }
+    const ext = path.extname(entry.name).toLowerCase();
+    if (!SUPPORTED_EXTENSIONS.has(ext)) continue;
+    const stat = await fs.stat(absolute);
+    const relative = path.relative(rootDir, absolute).split(path.sep).join("/");
+    results.push({
+      id: encodeId(relative),
+      path: relative,
+      name: path.basename(relative),
+      type: artifactType(relative),
+      size: stat.size,
+      updatedAt: stat.mtime.toISOString()
+    });
+  }
+  return results.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+class ArtifactStore {
+  constructor(rootDir) {
+    this.rootDir = rootDir;
+    this.metaDir = path.join(rootDir, ".codex-artifacts");
+    this.versionDir = path.join(this.metaDir, "versions");
+    this.manifestPath = path.join(this.metaDir, "manifest.json");
+    this.manifest = { artifacts: {} };
+    this.lastHashes = new Map();
+    this.clients = new Set();
+    this.scanTimer = null;
+  }
+
+  async init({ demo }) {
+    if (demo) await maybeCreateDemo(this.rootDir);
+    await ensureDir(this.versionDir);
+    await this.loadManifest();
+    await this.snapshotAll("initial");
+    this.startPolling();
+  }
+
+  async loadManifest() {
+    try {
+      this.manifest = JSON.parse(await fs.readFile(this.manifestPath, "utf8"));
+      if (!this.manifest.artifacts) this.manifest.artifacts = {};
+    } catch {
+      this.manifest = { artifacts: {} };
+    }
+  }
+
+  async saveManifest() {
+    await ensureDir(this.metaDir);
+    await fs.writeFile(this.manifestPath, JSON.stringify(this.manifest, null, 2) + "\n", "utf8");
+  }
+
+  async list() {
+    const artifacts = await walkArtifacts(this.rootDir);
+    return artifacts.map((artifact) => ({
+      ...artifact,
+      versions: this.manifest.artifacts[artifact.path]?.versions?.length || 0,
+      latestHash: this.manifest.artifacts[artifact.path]?.latestHash || null
+    }));
+  }
+
+  resolveArtifact(id) {
+    const relative = decodeId(id);
+    const absolute = path.resolve(this.rootDir, relative);
+    if (absolute === this.rootDir || !isInside(this.rootDir, absolute)) {
+      throw new Error("invalid_artifact_path");
+    }
+    return { relative, absolute };
+  }
+
+  async readArtifact(id) {
+    const { relative, absolute } = this.resolveArtifact(id);
+    const buffer = await fs.readFile(absolute);
+    return {
+      relative,
+      absolute,
+      buffer,
+      hash: sha256(buffer),
+      type: artifactType(relative),
+      contentType: contentType(relative)
+    };
+  }
+
+  async history(id) {
+    const { relative } = this.resolveArtifact(id);
+    return this.manifest.artifacts[relative]?.versions || [];
+  }
+
+  async readVersion(id, versionId) {
+    const versions = await this.history(id);
+    const version = versions.find((item) => item.id === versionId);
+    if (!version) return null;
+    const versionPath = path.join(this.versionDir, version.file);
+    const buffer = await fs.readFile(versionPath);
+    const { relative } = this.resolveArtifact(id);
+    return {
+      relative,
+      buffer,
+      version,
+      contentType: contentType(relative)
+    };
+  }
+
+  async snapshotAll(reason) {
+    const artifacts = await walkArtifacts(this.rootDir);
+    for (const artifact of artifacts) {
+      await this.snapshotIfChanged(artifact.path, reason);
+    }
+  }
+
+  async snapshotIfChanged(relative, reason) {
+    const absolute = path.join(this.rootDir, relative);
+    let buffer;
+    try {
+      buffer = await fs.readFile(absolute);
+    } catch {
+      return false;
+    }
+    const hash = sha256(buffer);
+    if (this.lastHashes.get(relative) === hash) return false;
+    const existing = this.manifest.artifacts[relative];
+    if (existing?.latestHash === hash) {
+      this.lastHashes.set(relative, hash);
+      return false;
+    }
+
+    const ext = path.extname(relative) || ".txt";
+    const safeBase = relative.replace(/[^a-zA-Z0-9._-]+/g, "__");
+    const id = `${nowIsoCompact()}-${hash.slice(0, 10)}`;
+    const file = `${safeBase}/${id}${ext}`;
+    const versionPath = path.join(this.versionDir, file);
+    await ensureDir(path.dirname(versionPath));
+    await fs.writeFile(versionPath, buffer);
+
+    const entry = this.manifest.artifacts[relative] || { versions: [] };
+    entry.latestHash = hash;
+    entry.updatedAt = new Date().toISOString();
+    entry.versions.push({
+      id,
+      file,
+      reason,
+      hash,
+      size: buffer.length,
+      createdAt: entry.updatedAt
+    });
+    entry.versions = entry.versions.slice(-80);
+    this.manifest.artifacts[relative] = entry;
+    this.lastHashes.set(relative, hash);
+    await this.saveManifest();
+    this.broadcast({ type: "artifact.changed", path: relative, id: encodeId(relative), hash, at: entry.updatedAt });
+    return true;
+  }
+
+  startPolling() {
+    this.scanTimer = setInterval(async () => {
+      try {
+        await this.snapshotAll("change");
+      } catch (error) {
+        this.broadcast({ type: "error", message: error.message });
+      }
+    }, 500);
+  }
+
+  addClient(response) {
+    this.clients.add(response);
+    response.on("close", () => this.clients.delete(response));
+  }
+
+  broadcast(event) {
+    const payload = `data: ${JSON.stringify(event)}\n\n`;
+    for (const client of this.clients) {
+      client.write(payload);
+    }
+  }
+
+  async close() {
+    if (this.scanTimer) clearInterval(this.scanTimer);
+    for (const client of this.clients) {
+      client.end();
+    }
+  }
+}
+
+function viewerHtml(title) {
+  const safeTitle = title.replace(/[<>&"]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[ch]);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${safeTitle}</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --bg: #f4f6fa;
+      --panel: #ffffff;
+      --ink: #17202a;
+      --muted: #657386;
+      --line: #dce4ef;
+      --accent: #2764e8;
+      --shadow: 0 16px 42px rgba(18, 29, 49, 0.10);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+    body { display: grid; grid-template-columns: 292px minmax(0, 1fr); }
+    aside {
+      border-right: 1px solid var(--line);
+      background: #fbfcff;
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+    }
+    header { padding: 18px 16px 14px; border-bottom: 1px solid var(--line); }
+    h1 { margin: 0; font-size: 18px; letter-spacing: 0; }
+    .status { margin-top: 8px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+    .dot { width: 8px; height: 8px; border-radius: 999px; background: #32d583; box-shadow: 0 0 0 3px rgba(50, 213, 131, .14); }
+    .toolbar { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+    button {
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 8px 10px;
+      background: white;
+      color: var(--ink);
+      cursor: pointer;
+      font: inherit;
+      font-size: 13px;
+    }
+    button:hover { border-color: #b8c4d5; }
+    .list { overflow: auto; padding: 10px; }
+    .artifact {
+      width: 100%;
+      display: grid;
+      gap: 4px;
+      text-align: left;
+      margin-bottom: 8px;
+      padding: 10px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+    }
+    .artifact.active { border-color: #b8cdfb; background: #eef4ff; }
+    .artifact .name { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .artifact .meta { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    footer { padding: 10px 12px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); }
+    main { min-width: 0; min-height: 100vh; display: grid; grid-template-rows: 48px minmax(0, 1fr); }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--line);
+      background: white;
+    }
+    .current { min-width: 0; }
+    .current strong { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .current span { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .layout { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+    .previewShell { min-width: 0; min-height: 0; padding: 14px; }
+    .preview {
+      width: 100%;
+      height: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: white;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    iframe { display: block; width: 100%; height: 100%; border: 0; background: white; }
+    pre {
+      margin: 0;
+      height: 100%;
+      overflow: auto;
+      padding: 18px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .markdown { height: 100%; overflow: auto; padding: 24px; line-height: 1.65; }
+    .markdown h1, .markdown h2, .markdown h3 { margin-top: 0; }
+    .markdown code { background: #eef2f7; padding: 2px 5px; border-radius: 4px; }
+    .side {
+      min-height: 0;
+      overflow: auto;
+      border-left: 1px solid var(--line);
+      background: #fbfcff;
+      padding: 14px;
+    }
+    .side h2 { margin: 0 0 10px; font-size: 13px; color: #293444; }
+    .version { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; background: white; }
+    .version .time { font-size: 12px; color: var(--muted); }
+    .version .hash { margin-top: 4px; font-size: 11px; color: #7b8796; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    @media (max-width: 900px) {
+      body { grid-template-columns: 1fr; }
+      aside { min-height: auto; max-height: 38vh; }
+      main { min-height: 62vh; }
+      .layout { grid-template-columns: 1fr; }
+      .side { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <header>
+      <h1>${safeTitle}</h1>
+      <div class="status"><span class="dot" id="dot"></span><span id="status">connected</span></div>
+    </header>
+    <div class="toolbar">
+      <button id="refresh">Refresh</button>
+      <button id="openRaw">Open Raw</button>
+    </div>
+    <div class="list" id="list"></div>
+    <footer>Live local preview for Codex-generated artifacts.</footer>
+  </aside>
+  <main>
+    <div class="topbar">
+      <div class="current">
+        <strong id="currentName">No artifact selected</strong>
+        <span id="currentMeta">Create an HTML or Markdown file in the artifact root.</span>
+      </div>
+      <button id="copyPath">Copy Path</button>
+    </div>
+    <div class="layout">
+      <div class="previewShell"><div class="preview" id="preview"></div></div>
+      <section class="side">
+        <h2>Version History</h2>
+        <div id="history"></div>
+      </section>
+    </div>
+  </main>
+  <script>
+    const state = { artifacts: [], selected: null };
+    const listEl = document.getElementById("list");
+    const previewEl = document.getElementById("preview");
+    const historyEl = document.getElementById("history");
+    const currentName = document.getElementById("currentName");
+    const currentMeta = document.getElementById("currentMeta");
+    const statusEl = document.getElementById("status");
+    const dotEl = document.getElementById("dot");
+
+    function escapeHtml(text) {
+      return String(text).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+    }
+
+    function markdownToHtml(markdown) {
+      const lines = markdown.split(/\\r?\\n/);
+      let html = "";
+      let inList = false;
+      for (const line of lines) {
+        if (/^###\\s+/.test(line)) html += "<h3>" + escapeHtml(line.replace(/^###\\s+/, "")) + "</h3>";
+        else if (/^##\\s+/.test(line)) html += "<h2>" + escapeHtml(line.replace(/^##\\s+/, "")) + "</h2>";
+        else if (/^#\\s+/.test(line)) html += "<h1>" + escapeHtml(line.replace(/^#\\s+/, "")) + "</h1>";
+        else if (/^-\\s+/.test(line)) {
+          if (!inList) { html += "<ul>"; inList = true; }
+          html += "<li>" + escapeHtml(line.replace(/^-\\s+/, "")) + "</li>";
+        } else {
+          if (inList) { html += "</ul>"; inList = false; }
+          if (line.trim() === "") html += "<br>";
+          else html += "<p>" + escapeHtml(line) + "</p>";
+        }
+      }
+      if (inList) html += "</ul>";
+      return html;
+    }
+
+    async function loadArtifacts() {
+      const response = await fetch("/api/artifacts", { cache: "no-store" });
+      state.artifacts = await response.json();
+      if (!state.selected && state.artifacts.length > 0) state.selected = state.artifacts[0].id;
+      renderList();
+      await renderSelected();
+    }
+
+    function renderList() {
+      listEl.innerHTML = "";
+      for (const artifact of state.artifacts) {
+        const button = document.createElement("button");
+        button.className = "artifact" + (artifact.id === state.selected ? " active" : "");
+        button.innerHTML = \`
+          <span class="name">\${escapeHtml(artifact.name)}</span>
+          <span class="meta">\${escapeHtml(artifact.type)} · \${artifact.versions} versions</span>
+          <span class="meta">\${escapeHtml(artifact.path)}</span>
+        \`;
+        button.onclick = async () => {
+          state.selected = artifact.id;
+          renderList();
+          await renderSelected();
+        };
+        listEl.appendChild(button);
+      }
+    }
+
+    async function renderSelected() {
+      const artifact = state.artifacts.find(item => item.id === state.selected);
+      if (!artifact) {
+        previewEl.innerHTML = "<pre>No artifacts found.</pre>";
+        historyEl.innerHTML = "";
+        return;
+      }
+      currentName.textContent = artifact.name;
+      currentMeta.textContent = artifact.path + " · " + artifact.type + " · " + artifact.size + " bytes";
+      if (artifact.type === "html" || artifact.type === "svg") {
+        previewEl.innerHTML = \`<iframe src="/raw/\${artifact.id}?ts=\${Date.now()}"></iframe>\`;
+      } else {
+        const text = await (await fetch("/raw/" + artifact.id + "?ts=" + Date.now(), { cache: "no-store" })).text();
+        if (artifact.type === "markdown") {
+          previewEl.innerHTML = '<div class="markdown">' + markdownToHtml(text) + '</div>';
+        } else {
+          previewEl.innerHTML = "<pre>" + escapeHtml(text) + "</pre>";
+        }
+      }
+      await renderHistory(artifact.id);
+    }
+
+    async function renderHistory(id) {
+      const history = await (await fetch("/api/artifacts/" + id + "/history", { cache: "no-store" })).json();
+      historyEl.innerHTML = "";
+      for (const version of [...history].reverse()) {
+        const div = document.createElement("div");
+        div.className = "version";
+        div.innerHTML = \`
+          <div class="time">\${escapeHtml(new Date(version.createdAt).toLocaleString())} · \${escapeHtml(version.reason)}</div>
+          <div class="hash">\${escapeHtml(version.hash.slice(0, 16))}</div>
+        \`;
+        div.onclick = () => {
+          const artifact = state.artifacts.find(item => item.id === state.selected);
+          if (artifact && (artifact.type === "html" || artifact.type === "svg")) {
+            previewEl.innerHTML = \`<iframe src="/version/\${id}/\${version.id}"></iframe>\`;
+          }
+        };
+        historyEl.appendChild(div);
+      }
+    }
+
+    document.getElementById("refresh").onclick = loadArtifacts;
+    document.getElementById("openRaw").onclick = () => {
+      if (state.selected) window.open("/raw/" + state.selected, "_blank");
+    };
+    document.getElementById("copyPath").onclick = async () => {
+      const artifact = state.artifacts.find(item => item.id === state.selected);
+      if (artifact) await navigator.clipboard.writeText(artifact.path);
+    };
+
+    const events = new EventSource("/events");
+    events.onmessage = async (message) => {
+      const event = JSON.parse(message.data);
+      statusEl.textContent = event.type === "error" ? event.message : "updated " + new Date().toLocaleTimeString();
+      dotEl.style.background = event.type === "error" ? "#f97066" : "#32d583";
+      const selectedPath = state.artifacts.find(item => item.id === state.selected)?.path;
+      await loadArtifacts();
+      const next = state.artifacts.find(item => item.path === selectedPath);
+      if (next) state.selected = next.id;
+      renderList();
+      await renderSelected();
+    };
+    events.onerror = () => {
+      statusEl.textContent = "disconnected";
+      dotEl.style.background = "#f97066";
+    };
+
+    loadArtifacts();
+  </script>
+</body>
+</html>`;
+}
+
+function openUrl(url) {
+  const platform = os.platform();
+  const command = platform === "darwin" ? "open" : platform === "win32" ? "cmd" : "xdg-open";
+  const args = platform === "win32" ? ["/c", "start", "", url] : [url];
+  const child = spawn(command, args, { detached: true, stdio: "ignore" });
+  child.unref();
+}
+
+export async function startServer(options) {
+  const rootDir = path.resolve(process.cwd(), options.root);
+  const store = new ArtifactStore(rootDir);
+  await ensureDir(rootDir);
+  await store.init({ demo: options.demo });
+
+  const server = http.createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
+      if (url.pathname === "/") {
+        sendText(response, 200, viewerHtml(options.title), "text/html; charset=utf-8");
+        return;
+      }
+      if (url.pathname === "/health") {
+        sendJson(response, 200, { ok: true, root: rootDir });
+        return;
+      }
+      if (url.pathname === "/api/artifacts") {
+        sendJson(response, 200, await store.list());
+        return;
+      }
+      const historyMatch = url.pathname.match(/^\/api\/artifacts\/([^/]+)\/history$/);
+      if (historyMatch) {
+        sendJson(response, 200, await store.history(historyMatch[1]));
+        return;
+      }
+      const rawMatch = url.pathname.match(/^\/raw\/([^/]+)$/);
+      if (rawMatch) {
+        const artifact = await store.readArtifact(rawMatch[1]);
+        response.writeHead(200, {
+          "content-type": artifact.contentType,
+          "content-length": artifact.buffer.length,
+          "cache-control": "no-store"
+        });
+        response.end(artifact.buffer);
+        return;
+      }
+      const versionMatch = url.pathname.match(/^\/version\/([^/]+)\/([^/]+)$/);
+      if (versionMatch) {
+        const version = await store.readVersion(versionMatch[1], versionMatch[2]);
+        if (!version) {
+          notFound(response);
+          return;
+        }
+        response.writeHead(200, {
+          "content-type": version.contentType,
+          "content-length": version.buffer.length,
+          "cache-control": "no-store"
+        });
+        response.end(version.buffer);
+        return;
+      }
+      if (url.pathname === "/events") {
+        response.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-store",
+          connection: "keep-alive"
+        });
+        response.write(`data: ${JSON.stringify({ type: "connected", at: new Date().toISOString() })}\n\n`);
+        store.addClient(response);
+        return;
+      }
+      notFound(response);
+    } catch (error) {
+      sendJson(response, 500, { error: error.message });
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(options.port, options.host, resolve);
+  });
+
+  const url = `http://${options.host}:${options.port}/`;
+  console.log("Codex Artifacts");
+  console.log(`  root: ${rootDir}`);
+  console.log(`  url:  ${url}`);
+  console.log("  stop: Ctrl-C");
+  if (options.open) openUrl(url);
+
+  return {
+    rootDir,
+    url,
+    close: async () => {
+      await store.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  };
+}
