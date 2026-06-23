@@ -1,0 +1,103 @@
+# Decision Map: Claude Artifacts Parity For Codex
+
+This map prevents code generation from drifting into a generic developer dashboard.
+
+Rule: every implementation ticket must map directly to the Claude Artifacts parity spec in [CLAUDE_ARTIFACTS_PARITY.md](CLAUDE_ARTIFACTS_PARITY.md). If a task does not make the project more like Claude Artifacts, it is out of core scope.
+
+## #1: What Is The Next Non-Negotiable Parity Slice?
+
+Blocked by: none  
+Type: Discuss
+
+### Question
+
+Which single slice should be implemented next so the product feels more like Claude Artifacts rather than a custom Codex dashboard?
+
+### Answer
+
+Implement **Phase 1 UI parity shell** before adding any new functional surface.
+
+The next code-generation task should only change the artifact window shell:
+
+- Replace the left developer sidebar with a Claude-like artifact window layout.
+- Keep artifact switching compact, not dashboard-like.
+- Keep `Preview` / `Code` as the primary toggle.
+- Replace the big developer version list with a compact version selector.
+- Add copy/download actions in the artifact toolbar.
+
+Do not add diff views, dashboards, analytics, project management, plugin systems, or new artifact types in this slice.
+
+## #2: What Should The Artifact Object Model Be?
+
+Blocked by: #1  
+Type: Discuss
+
+### Question
+
+What is the minimum artifact object model needed to support Claude-like updates without inventing a separate product?
+
+### Answer
+
+Unresolved.
+
+Expected output: define the minimal fields for an artifact, version, active artifact target, and pending edit request. Keep it file-backed, but model it as a user-facing artifact rather than a raw file list.
+
+## #3: How Should "Edit With Codex" Work?
+
+Blocked by: #1, #2  
+Type: Prototype
+
+### Question
+
+How do we imitate Claude's in-place Markdown edit request flow when Codex is outside the browser UI?
+
+### Answer
+
+Unresolved.
+
+Expected output: prototype selection capture, pending edit request storage, and a copyable/consumable instruction payload that Codex can apply to the active artifact.
+
+## #4: How Should Runtime Errors Become Agent Repair Requests?
+
+Blocked by: #2  
+Type: Prototype
+
+### Question
+
+How do we imitate "Try fixing with Claude" for HTML/JS artifacts?
+
+### Answer
+
+Unresolved.
+
+Expected output: capture iframe errors, display a repair action, and serialize error details into a Codex-ready artifact repair request.
+
+## #5: Which Interactive Runtime Matches Claude Artifacts Closest?
+
+Blocked by: #1  
+Type: Research
+
+### Question
+
+Should React/component artifacts use Sandpack, WebContainers, a simple iframe bundle, or another runtime?
+
+### Answer
+
+Unresolved.
+
+Expected output: compare options against Claude Artifacts behavior: fast preview, sandboxing, multi-file support, npm dependency support, local-file integration, and installation weight.
+
+## #6: What Is The Publish/Share Story?
+
+Blocked by: #2  
+Type: Research
+
+### Question
+
+How should Codex Artifacts imitate Claude's publish/share/embed workflow while remaining local-first?
+
+### Answer
+
+Unresolved.
+
+Expected output: choose a first share target: static export, GitHub Pages, local bundle, or hosted service. Defer implementation until UI parity and edit/repair loops are credible.

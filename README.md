@@ -163,10 +163,13 @@ Current release:
 
 Roadmap to get closer to Claude Artifacts:
 
+- Claude-like artifact shell and compact artifact switcher
+- Version selector instead of developer-style version history
+- Copy/download action cluster
+- In-place "Edit with Codex" request flow
+- "Try fixing with Codex" runtime-error flow
 - React/Sandpack multi-file runtime
-- Artifact comments
 - Chat-message-level artifact provenance
-- Built-in diff view between versions
 - Export/share bundle
 - Optional hosted publish target
 - Packaged desktop app
