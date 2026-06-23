@@ -173,6 +173,8 @@ Roadmap to get closer to Claude Artifacts:
 
 Those are good next milestones.
 
+The detailed parity plan lives in [docs/CLAUDE_ARTIFACTS_PARITY.md](docs/CLAUDE_ARTIFACTS_PARITY.md). Core work should follow that document before adding unrelated developer-tool features.
+
 ## Why File-Backed?
 
 Claude Artifacts treats artifacts as product objects inside chat. Codex works directly in your filesystem. This project leans into that:
