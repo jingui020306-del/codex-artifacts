@@ -15,17 +15,19 @@ Which single slice should be implemented next so the product feels more like Cla
 
 ### Answer
 
-Implement **Phase 1 UI parity shell** before adding any new functional surface.
+Resolved: **Phase 1 UI parity shell** was implemented before adding any new functional surface.
 
-The next code-generation task should only change the artifact window shell:
+The completed slice changed only the artifact window shell:
 
-- Replace the left developer sidebar with a Claude-like artifact window layout.
-- Keep artifact switching compact, not dashboard-like.
-- Keep `Preview` / `Code` as the primary toggle.
-- Replace the big developer version list with a compact version selector.
-- Add copy/download actions in the artifact toolbar.
+- Replaced the left developer sidebar with a Claude-like artifact window layout.
+- Kept artifact switching compact, not dashboard-like.
+- Kept `Preview` / `Code` as the primary toggle.
+- Replaced the big developer version list with a compact version selector.
+- Added copy/download actions in the artifact toolbar.
 
-Do not add diff views, dashboards, analytics, project management, plugin systems, or new artifact types in this slice.
+No diff views, dashboards, analytics, project management, plugin systems, or new artifact types were added in this slice.
+
+Next implementation work should move to #2 before touching #3-#6.
 
 ## #2: What Should The Artifact Object Model Be?
 

@@ -12,8 +12,9 @@ Codex is excellent at editing repositories, running tests, and using your termin
 - Shows a live browser panel
 - Auto-refreshes HTML and SVG previews
 - Renders Markdown and text artifacts
-- Lists multiple artifacts in a sidebar
-- Provides Preview, Code, and Versions tabs
+- Switches between multiple artifacts with a compact artifact selector
+- Provides a Preview / Code toggle
+- Provides a compact version selector
 - Lets you edit artifact source in the browser and save back to disk
 - Records version snapshots on every change
 - Restores previous versions into the current artifact file
@@ -154,7 +155,7 @@ agent creates artifact -> preview opens beside the work -> user edits/steers -> 
 Current release:
 
 - Live preview panel
-- Multi-artifact sidebar
+- Compact multi-artifact switcher
 - File-backed artifacts
 - Version snapshots
 - Browser source editor

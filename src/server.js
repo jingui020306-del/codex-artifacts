@@ -508,12 +508,6 @@ function viewerHtml(title) {
       background: #fbfcff;
       font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
-    .versionsPane {
-      height: 100%;
-      overflow: auto;
-      padding: 18px;
-      background: #fbfcff;
-    }
     .empty {
       height: 100%;
       display: grid;
@@ -548,61 +542,154 @@ function viewerHtml(title) {
     }
     .version .time { font-size: 12px; color: var(--muted); }
     .version .hash { margin-top: 4px; font-size: 11px; color: #7b8796; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    body {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      background: #f7f7f8;
+      color: #202123;
+    }
+    .artifactTop {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 52px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, .96);
+      backdrop-filter: blur(12px);
+    }
+    .artifactIdentity {
+      min-width: 240px;
+      display: grid;
+      grid-template-columns: minmax(160px, 320px) auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .artifactActions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .artifactStatus {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .artifactSelect, .versionSelect {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 7px 10px;
+      background: white;
+      color: var(--ink);
+      font: inherit;
+      font-size: 12px;
+    }
+    .artifactSelect { width: 100%; }
+    .versionSelect { width: 210px; }
+    .segmented {
+      display: inline-flex;
+      padding: 2px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: white;
+    }
+    .segmented button {
+      border: 0;
+      border-radius: 7px;
+      padding: 6px 10px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .segmented button.active {
+      background: #f1f1f3;
+      color: var(--ink);
+    }
+    .artifactMeta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 36px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfbfc;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .artifactMeta span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    main.artifactStage {
+      min-height: 0;
+      height: auto;
+      display: block;
+      padding: 14px;
+      overflow: hidden;
+    }
     @media (max-width: 900px) {
       body { grid-template-columns: 1fr; }
       aside { min-height: auto; max-height: 38vh; }
       main { min-height: 62vh; }
       .layout { grid-template-columns: 1fr; }
       .topbar { flex-wrap: wrap; height: auto; padding: 10px 14px; }
+      .artifactTop { align-items: stretch; flex-direction: column; }
+      .artifactIdentity { grid-template-columns: 1fr; }
+      .artifactActions { justify-content: flex-start; }
+      .versionSelect { width: 100%; }
     }
   </style>
 </head>
 <body>
-  <aside>
-    <header>
-      <h1>${safeTitle}</h1>
-      <div class="status"><span class="dot" id="dot"></span><span id="status">connected</span></div>
-    </header>
-    <div class="toolbar">
-      <button id="refresh">Refresh</button>
-      <button id="openRaw">Open Raw</button>
+  <header class="artifactTop">
+    <div class="artifactIdentity">
+      <select id="artifactSwitcher" class="artifactSelect" aria-label="Artifact"></select>
+      <div class="artifactStatus"><span class="dot" id="dot"></span><span id="status">connected</span></div>
     </div>
-    <div class="list" id="list"></div>
-    <footer>Live local preview for Codex-generated artifacts.</footer>
-  </aside>
-  <main>
-    <div class="topbar">
-      <div class="current">
-        <strong id="currentName">No artifact selected</strong>
-        <span id="currentMeta">Create an HTML or Markdown file in the artifact root.</span>
+    <div class="artifactActions">
+      <select id="versionSelect" class="versionSelect" aria-label="Version"></select>
+      <div class="segmented" role="tablist" aria-label="Artifact views">
+        <button class="active" id="tabPreview">Preview</button>
+        <button id="tabCode">Code</button>
       </div>
-      <div class="tabbar" role="tablist" aria-label="Artifact views">
-        <button class="tab active" id="tabPreview">Preview</button>
-        <button class="tab" id="tabCode">Code</button>
-        <button class="tab" id="tabVersions">Versions</button>
-      </div>
-      <div class="toolbar">
-        <button id="saveCode" class="primary" disabled>Save</button>
-        <button id="copyPath">Copy Path</button>
-      </div>
+      <button id="copyContent">Copy</button>
+      <button id="downloadArtifact">Download</button>
+      <button id="restoreVersion" disabled>Restore</button>
+      <button id="saveCode" class="primary" disabled>Save</button>
     </div>
-    <div class="layout">
-      <div class="previewShell"><div class="preview" id="preview"></div></div>
-    </div>
+  </header>
+  <div class="artifactMeta">
+    <span id="currentMeta">Create an HTML or Markdown file in the artifact root.</span>
+    <span id="versionMeta">Current version</span>
+  </div>
+  <main class="artifactStage">
+    <div class="preview" id="preview"></div>
   </main>
   <script>
-    const state = { artifacts: [], selected: null, view: "preview", source: "", dirty: false, history: [] };
-    const listEl = document.getElementById("list");
+    const state = { artifacts: [], selected: null, selectedVersion: "current", view: "preview", source: "", dirty: false, history: [] };
+    const artifactSwitcher = document.getElementById("artifactSwitcher");
+    const versionSelect = document.getElementById("versionSelect");
     const previewEl = document.getElementById("preview");
-    const currentName = document.getElementById("currentName");
     const currentMeta = document.getElementById("currentMeta");
+    const versionMeta = document.getElementById("versionMeta");
     const statusEl = document.getElementById("status");
     const dotEl = document.getElementById("dot");
     const saveCode = document.getElementById("saveCode");
+    const restoreVersion = document.getElementById("restoreVersion");
     const tabs = {
       preview: document.getElementById("tabPreview"),
-      code: document.getElementById("tabCode"),
-      versions: document.getElementById("tabVersions")
+      code: document.getElementById("tabCode")
     };
 
     function escapeHtml(text) {
@@ -634,28 +721,18 @@ function viewerHtml(title) {
       const response = await fetch("/api/artifacts", { cache: "no-store" });
       state.artifacts = await response.json();
       if (!state.selected && state.artifacts.length > 0) state.selected = state.artifacts[0].id;
-      renderList();
+      renderArtifactSwitcher();
       await renderSelected();
     }
 
-    function renderList() {
-      listEl.innerHTML = "";
+    function renderArtifactSwitcher() {
+      artifactSwitcher.innerHTML = "";
       for (const artifact of state.artifacts) {
-        const button = document.createElement("button");
-        button.className = "artifact" + (artifact.id === state.selected ? " active" : "");
-        button.innerHTML = \`
-          <span class="name">\${escapeHtml(artifact.name)}</span>
-          <span class="meta">\${escapeHtml(artifact.type)} · \${artifact.versions} versions</span>
-          <span class="meta">\${escapeHtml(artifact.path)}</span>
-        \`;
-        button.onclick = async () => {
-          state.selected = artifact.id;
-          state.dirty = false;
-          state.source = "";
-          renderList();
-          await renderSelected();
-        };
-        listEl.appendChild(button);
+        const option = document.createElement("option");
+        option.value = artifact.id;
+        option.textContent = artifact.name + " · " + artifact.type;
+        option.selected = artifact.id === state.selected;
+        artifactSwitcher.appendChild(option);
       }
     }
 
@@ -668,12 +745,34 @@ function viewerHtml(title) {
     }
 
     async function loadSelectedData(artifact) {
-      const [source, history] = await Promise.all([
-        fetch("/raw/" + artifact.id + "?ts=" + Date.now(), { cache: "no-store" }).then(response => response.text()),
-        fetch("/api/artifacts/" + artifact.id + "/history", { cache: "no-store" }).then(response => response.json())
-      ]);
-      if (!state.dirty) state.source = source;
+      const history = await fetch("/api/artifacts/" + artifact.id + "/history", { cache: "no-store" }).then(response => response.json());
       state.history = history;
+      renderVersionSelector();
+      const source = await loadSelectedSource(artifact);
+      if (!state.dirty) state.source = source;
+    }
+
+    async function loadSelectedSource(artifact) {
+      if (state.selectedVersion && state.selectedVersion !== "current") {
+        return fetch("/version/" + artifact.id + "/" + state.selectedVersion + "?ts=" + Date.now(), { cache: "no-store" }).then(response => response.text());
+      }
+      return fetch("/raw/" + artifact.id + "?ts=" + Date.now(), { cache: "no-store" }).then(response => response.text());
+    }
+
+    function renderVersionSelector() {
+      versionSelect.innerHTML = "";
+      const current = document.createElement("option");
+      current.value = "current";
+      current.textContent = "Current";
+      current.selected = state.selectedVersion === "current";
+      versionSelect.appendChild(current);
+      for (const version of [...state.history].reverse()) {
+        const option = document.createElement("option");
+        option.value = version.id;
+        option.textContent = new Date(version.createdAt).toLocaleString() + " · " + version.reason;
+        option.selected = state.selectedVersion === version.id;
+        versionSelect.appendChild(option);
+      }
     }
 
     async function renderSelected() {
@@ -681,18 +780,22 @@ function viewerHtml(title) {
       if (!artifact) {
         previewEl.innerHTML = '<div class="empty">No artifacts found.<br>Create an HTML or Markdown file under the artifact root.</div>';
         saveCode.disabled = true;
+        restoreVersion.disabled = true;
         return;
       }
-      currentName.textContent = artifact.name;
-      currentMeta.textContent = artifact.path + " · " + artifact.type + " · " + artifact.size + " bytes";
       await loadSelectedData(artifact);
-      saveCode.disabled = !state.dirty;
+      currentMeta.textContent = artifact.path + " · " + artifact.type + " · " + artifact.size + " bytes";
+      versionMeta.textContent = state.selectedVersion === "current" ? "Current version" : "Viewing saved version";
+      saveCode.disabled = !state.dirty || state.selectedVersion !== "current";
+      restoreVersion.disabled = state.selectedVersion === "current";
 
       if (state.view === "code") {
         previewEl.innerHTML = '<textarea class="editor" id="editor" spellcheck="false"></textarea>';
         const editor = document.getElementById("editor");
         editor.value = state.source;
+        editor.readOnly = state.selectedVersion !== "current";
         editor.oninput = () => {
+          if (state.selectedVersion !== "current") return;
           state.source = editor.value;
           state.dirty = true;
           saveCode.disabled = false;
@@ -702,17 +805,14 @@ function viewerHtml(title) {
         return;
       }
 
-      if (state.view === "versions") {
-        renderVersions(artifact);
-        return;
-      }
-
       renderPreview(artifact, state.source);
     }
 
     function renderPreview(artifact, text) {
-      if (artifact.type === "html" || artifact.type === "svg") {
+      if ((artifact.type === "html" || artifact.type === "svg") && state.selectedVersion === "current") {
         previewEl.innerHTML = \`<iframe src="/raw/\${artifact.id}?ts=\${Date.now()}"></iframe>\`;
+      } else if (artifact.type === "html" || artifact.type === "svg") {
+        previewEl.innerHTML = \`<iframe src="/version/\${artifact.id}/\${state.selectedVersion}?ts=\${Date.now()}"></iframe>\`;
       } else if (artifact.type === "markdown") {
         previewEl.innerHTML = '<div class="markdown">' + markdownToHtml(text) + '</div>';
       } else {
@@ -720,54 +820,22 @@ function viewerHtml(title) {
       }
     }
 
-    function renderVersions(artifact) {
-      previewEl.innerHTML = '<div class="versionsPane" id="versionsPane"></div>';
-      const versionsPane = document.getElementById("versionsPane");
-      if (state.history.length === 0) {
-        versionsPane.innerHTML = '<div class="empty">No versions yet.</div>';
-        return;
-      }
-      for (const version of [...state.history].reverse()) {
-        const div = document.createElement("div");
-        div.className = "version";
-        div.innerHTML = \`
-          <div>
-            <div class="time">\${escapeHtml(new Date(version.createdAt).toLocaleString())} · \${escapeHtml(version.reason)}</div>
-            <div class="hash">\${escapeHtml(version.hash.slice(0, 16))}</div>
-          </div>
-          <div>
-            <button data-preview="\${escapeHtml(version.id)}">Preview</button>
-            <button class="primary" data-restore="\${escapeHtml(version.id)}">Restore</button>
-          </div>
-        \`;
-        div.querySelector("[data-preview]").onclick = () => {
-          if (artifact.type === "html" || artifact.type === "svg") {
-            previewEl.innerHTML = \`<iframe src="/version/\${artifact.id}/\${version.id}"></iframe>\`;
-          } else {
-            window.open(\`/version/\${artifact.id}/\${version.id}\`, "_blank");
-          }
-        };
-        div.querySelector("[data-restore]").onclick = async () => {
-          if (!confirm("Restore this version into the current artifact file?")) return;
-          await fetch("/api/artifacts/" + artifact.id + "/restore", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ versionId: version.id })
-          });
-          state.dirty = false;
-          await loadArtifacts();
-          setView("preview");
-        };
-        versionsPane.appendChild(div);
-      }
-    }
-
-    document.getElementById("refresh").onclick = loadArtifacts;
+    artifactSwitcher.onchange = async () => {
+      state.selected = artifactSwitcher.value;
+      state.selectedVersion = "current";
+      state.dirty = false;
+      state.source = "";
+      await renderSelected();
+    };
+    versionSelect.onchange = async () => {
+      state.selectedVersion = versionSelect.value;
+      state.dirty = false;
+      await renderSelected();
+    };
     tabs.preview.onclick = () => setView("preview");
     tabs.code.onclick = () => setView("code");
-    tabs.versions.onclick = () => setView("versions");
     saveCode.onclick = async () => {
-      if (!state.selected) return;
+      if (!state.selected || state.selectedVersion !== "current") return;
       const response = await fetch("/raw/" + state.selected, {
         method: "PUT",
         headers: { "content-type": "text/plain; charset=utf-8" },
@@ -784,12 +852,31 @@ function viewerHtml(title) {
       await loadArtifacts();
       setView("preview");
     };
-    document.getElementById("openRaw").onclick = () => {
-      if (state.selected) window.open("/raw/" + state.selected, "_blank");
+    restoreVersion.onclick = async () => {
+      if (!state.selected || state.selectedVersion === "current") return;
+      if (!confirm("Restore this version into the current artifact file?")) return;
+      await fetch("/api/artifacts/" + state.selected + "/restore", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ versionId: state.selectedVersion })
+      });
+      state.selectedVersion = "current";
+      state.dirty = false;
+      await loadArtifacts();
+      setView("preview");
     };
-    document.getElementById("copyPath").onclick = async () => {
+    document.getElementById("copyContent").onclick = async () => {
+      if (state.source) await navigator.clipboard.writeText(state.source);
+    };
+    document.getElementById("downloadArtifact").onclick = () => {
       const artifact = state.artifacts.find(item => item.id === state.selected);
-      if (artifact) await navigator.clipboard.writeText(artifact.path);
+      if (!artifact) return;
+      const blob = new Blob([state.source], { type: "text/plain;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = artifact.name;
+      link.click();
+      URL.revokeObjectURL(link.href);
     };
 
     const events = new EventSource("/events");
@@ -802,7 +889,7 @@ function viewerHtml(title) {
       await loadArtifacts();
       const next = state.artifacts.find(item => item.path === selectedPath);
       if (next) state.selected = next.id;
-      renderList();
+      renderArtifactSwitcher();
       await renderSelected();
     };
     events.onerror = () => {

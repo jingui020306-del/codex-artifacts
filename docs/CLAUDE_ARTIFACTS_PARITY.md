@@ -46,10 +46,9 @@ If a proposed feature does not map to the list above, it belongs in a separate "
 Implemented:
 
 - Local artifact window in a browser
-- Multi-artifact sidebar
-- Preview tab
-- Code tab
-- Versions tab
+- Compact artifact switcher
+- Preview / Code toggle
+- Compact version selector
 - Source editing and save-back-to-disk
 - Version restore
 - Live reload from file changes
@@ -58,8 +57,8 @@ Implemented:
 Partially matching:
 
 - Dedicated artifact window: currently standalone browser window, not embedded next to Codex chat.
-- Multiple artifacts: sidebar exists, but not yet a Claude-like conversation artifact switcher.
-- Version selector: versions exist, but UI should become a compact selector, not a developer history list.
+- Multiple artifacts: compact selector exists, but not yet tied to Codex conversation targeting.
+- Version selector: compact selector exists, but not yet a full Claude-like version timeline.
 
 Not yet matching:
 
